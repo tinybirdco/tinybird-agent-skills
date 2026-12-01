@@ -90,6 +90,20 @@ Tinybird Python SDK for defining datasources, pipes, and queries in Python. Use 
 - Defining connections (Kafka, S3, GCS)
 - Creating materialized views, copy pipes, or sink pipes
 
+### RawTree optimization skills
+
+Use these when optimizing queries on RawTree. They complement the `rawtree` skill.
+
+#### rawtree-cache-into-optimization
+
+Optimize RawTree queries that repeatedly scan roughly the same data with `SELECT ... CACHE INTO`, which transparently creates a refreshable materialized view. Contains 3 rule files: `CACHE INTO` basics, keeping request filters outside the cached query (with measured results), and the watermark pattern for fresh results on top of a cached aggregate.
+
+**Use when:**
+- The same aggregation runs many times (dashboards, polled endpoints)
+- A heavy query scans a large table but returns a small aggregated result
+- Results must stay fresh on top of a cached aggregate (watermark + `-State`/`-Merge`)
+- Choosing `EVERY`/`AFTER` refresh schedules and `TTL` for cached views
+
 ## Usage
 
 Skills are automatically available once installed. The agent will use them when relevant tasks are detected. You can use the agent cli to check, e.g., `amp skill list`, or directly ask the agent to tell you what skills are available.
