@@ -30,68 +30,50 @@ SELECT * FROM db.v;
 | Refreshes keep failing | Last good result is served until `query_cache_views_max_failed_refreshes` (default 3) fail in a row, then queries error. |
 | TTL expires | View is dropped; the next execution recreates it (and waits again). |
 
-## Refresh settings at a glance
+## Refresh settings
 
-| Setting | Where | Meaning | Default |
-|---|---|---|---|
-| `EVERY interval` | `CACHE INTO` clause | Refresh at fixed points aligned to the interval (`EVERY 1 DAY` => midnight). | none (no refresh) |
-| `AFTER interval` | `CACHE INTO` clause | Refresh `interval` after the previous refresh **ended**. | none (no refresh) |
-| `TTL interval` | `CACHE INTO` clause | Drop the view `interval` after it was created, whether read or not. | see next row |
-| `TTL interval FROM LAST READ` | `CACHE INTO` clause | Drop the view when it hasn't been read for `interval`. | `query_cache_views_default_ttl` |
-| `query_cache_views_default_ttl` | setting | Default `TTL ... FROM LAST READ`, in seconds. `0` = never drop automatically. | 3600 (1 hour) |
-| `query_cache_views_max_failed_refreshes` | setting | Consecutive failed refreshes before reads start failing (until then the last good result is served). | 3 |
+| Setting | Meaning | Default |
+|---|---|---|
+| `EVERY interval` | Refresh at fixed points aligned to the interval (`1 DAY` => midnight). | none |
+| `AFTER interval` | Refresh `interval` after the previous refresh **ended**. | none |
+| `TTL interval [FROM LAST READ]` | Drop the view after `interval` since creation, or since the last read. | `query_cache_views_default_ttl` |
+| `query_cache_views_default_ttl` | Default `TTL ... FROM LAST READ`, in seconds (`0` = never drop). | 3600 |
+| `query_cache_views_max_failed_refreshes` | Failed refreshes in a row before reads fail (the last good result is served until then). | 3 |
 
-Intervals are a positive number plus a unit (`30 SECOND`, `5 MINUTE`, `1 HOUR`, `1 DAY`).
-The schedule is part of the view's definition: changing it means a new view name
-or `DROP VIEW`, so settle it before rolling the query out.
+Intervals are a positive number plus a unit (`5 MINUTE`). The schedule is part
+of the view's definition: changing it means a new view name or `DROP VIEW`.
 
 ## Match the refresh frequency to the requirements
 
-Don't pick the interval from habit. Derive it from what the consumer needs:
+Derive the interval from the query's needs, not from a default:
 
-1. **Staleness the consumer accepts.** The interval must be no larger than that.
-   The data a reader sees is roughly as old as the interval plus the refresh duration in the worst case.
-2. **How long a refresh takes.** Read `last_success_duration_ms` in
-   `system.view_refreshes`. Rule of thumb: keep the interval several times the
-   refresh duration, so refreshes don't dominate the cluster. If the refresh
-   is nearly as long as the tolerable staleness, `CACHE INTO` is the wrong tool for that query.
-3. **How often it is read.** Caching pays off when reads per interval x the
-   original query cost clearly exceeds one refresh. Few reads per interval means
-   a longer interval, or no cache at all.
-4. **How fast the underlying data changes.** Don't refresh more often than the
-   data changes or the consumer looks.
-5. **Alignment.** Use `EVERY` when results must line up with calendar
-   boundaries (hourly or daily reports); use `AFTER` when only spacing matters
-   and you want refreshes spread out instead of piling up on the same minute.
+- **Accepted staleness:** the interval must not exceed it. Worst case, a reader
+  sees data about one interval plus one refresh duration old.
+- **Refresh duration** (`last_success_duration_ms` in `system.view_refreshes`):
+  keep the interval several times longer (rule of thumb). If a refresh is nearly
+  as long as the tolerable staleness, `CACHE INTO` doesn't fit.
+- **Read rate:** reads per interval x original query cost should clearly exceed one refresh.
+- **Data change rate:** don't refresh more often than the data changes.
+- **Alignment:** `EVERY` for calendar-aligned reports, `AFTER` to spread load.
 
-| Requirement | Suggested settings |
+| Requirement | Settings |
 |---|---|
-| Closed, historical data reused by many reads | no schedule, `TTL ... FROM LAST READ` |
-| Daily report, ready by morning | `EVERY 1 DAY` (or `EVERY 1 HOUR` if intraday data matters) |
-| Operations dashboard that tolerates a few minutes | `EVERY` / `AFTER` 1-5 `MINUTE`, with a rolling window to bound refresh cost |
-| Occasional or exploratory use | default TTL, no schedule or a long interval |
-| Results needed within seconds of ingestion | caching alone doesn't fit; query the raw table (see the watermark pattern, not usable yet) |
+| Closed, historical data | no schedule, `TTL ... FROM LAST READ` |
+| Daily report | `EVERY 1 DAY` |
+| Dashboard tolerating minutes | `EVERY`/`AFTER` 1-5 `MINUTE`, rolling window |
+| Occasional use | default TTL, no schedule or a long interval |
+| Fresh within seconds | caching alone doesn't fit; query the raw table |
 
-After rollout, check the numbers in `system.view_refreshes` and retune by
-recreating the view:
+After rollout, check `system.view_refreshes`: refresh duration vs interval,
+`status`/`failed_refreshes`/`exception`, and `reads`.
 
-- `last_success_duration_ms` vs the interval (is there headroom?)
-- `next_refresh_time`, `status`, `retry`, `failed_refreshes`, `exception` (is it healthy?)
-- `reads`, `last_read_time` (is it used enough to justify the refreshes?)
-- `ttl_seconds`, `ttl_from_last_read` (will it still exist when it's needed?)
+## Refresh cost
 
-## Choosing the schedule
-
-- `EVERY 5 MINUTE`: refresh at fixed aligned points (`EVERY 1 DAY` => midnight).
-- `AFTER 5 MINUTE`: refresh 5 minutes after the previous refresh *ended*.
 - No schedule: computed once, never refreshed (use with `TTL` for snapshots).
-- Pick the interval from the **staleness you can tolerate**, then check the
-  refresh duration in `system.view_refreshes`. A refresh that takes longer than
-  its interval defeats the purpose.
-- Every refresh recomputes the **entire** `SELECT`. Cost per refresh ~ cost of the original query.
-  Savings = (reads per interval - 1) x original cost. To also bound refresh cost,
-  restrict the cached query with a rolling window (`WHERE ts >= now() - INTERVAL 90 DAY`);
-  `now()` is re-evaluated per refresh and the same view is reused.
+- Every refresh recomputes the **entire** `SELECT`, so its cost is about that of
+  the original query. To bound it, restrict the cached query with a rolling
+  window (`WHERE ts >= now() - INTERVAL 90 DAY`); `now()` is re-evaluated per
+  refresh and the same view is reused.
 
 ## Choosing `TTL`
 
