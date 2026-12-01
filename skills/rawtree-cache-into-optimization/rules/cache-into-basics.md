@@ -30,6 +30,56 @@ SELECT * FROM db.v;
 | Refreshes keep failing | Last good result is served until `query_cache_views_max_failed_refreshes` (default 3) fail in a row, then queries error. |
 | TTL expires | View is dropped; the next execution recreates it (and waits again). |
 
+## Refresh settings at a glance
+
+| Setting | Where | Meaning | Default |
+|---|---|---|---|
+| `EVERY interval` | `CACHE INTO` clause | Refresh at fixed points aligned to the interval (`EVERY 1 DAY` => midnight). | none (no refresh) |
+| `AFTER interval` | `CACHE INTO` clause | Refresh `interval` after the previous refresh **ended**. | none (no refresh) |
+| `TTL interval` | `CACHE INTO` clause | Drop the view `interval` after it was created, whether read or not. | see next row |
+| `TTL interval FROM LAST READ` | `CACHE INTO` clause | Drop the view when it hasn't been read for `interval`. | `query_cache_views_default_ttl` |
+| `query_cache_views_default_ttl` | setting | Default `TTL ... FROM LAST READ`, in seconds. `0` = never drop automatically. | 3600 (1 hour) |
+| `query_cache_views_max_failed_refreshes` | setting | Consecutive failed refreshes before reads start failing (until then the last good result is served). | 3 |
+
+Intervals are a positive number plus a unit (`30 SECOND`, `5 MINUTE`, `1 HOUR`, `1 DAY`).
+The schedule is part of the view's definition: changing it means a new view name
+or `DROP VIEW`, so settle it before rolling the query out.
+
+## Match the refresh frequency to the requirements
+
+Don't pick the interval from habit. Derive it from what the consumer needs:
+
+1. **Staleness the consumer accepts.** The interval must be no larger than that.
+   The data a reader sees is roughly as old as the interval plus the refresh duration in the worst case.
+2. **How long a refresh takes.** Read `last_success_duration_ms` in
+   `system.view_refreshes`. Rule of thumb: keep the interval several times the
+   refresh duration, so refreshes don't dominate the cluster. If the refresh
+   is nearly as long as the tolerable staleness, `CACHE INTO` is the wrong tool for that query.
+3. **How often it is read.** Caching pays off when reads per interval x the
+   original query cost clearly exceeds one refresh. Few reads per interval means
+   a longer interval, or no cache at all.
+4. **How fast the underlying data changes.** Don't refresh more often than the
+   data changes or the consumer looks.
+5. **Alignment.** Use `EVERY` when results must line up with calendar
+   boundaries (hourly or daily reports); use `AFTER` when only spacing matters
+   and you want refreshes spread out instead of piling up on the same minute.
+
+| Requirement | Suggested settings |
+|---|---|
+| Closed, historical data reused by many reads | no schedule, `TTL ... FROM LAST READ` |
+| Daily report, ready by morning | `EVERY 1 DAY` (or `EVERY 1 HOUR` if intraday data matters) |
+| Operations dashboard that tolerates a few minutes | `EVERY` / `AFTER` 1-5 `MINUTE`, with a rolling window to bound refresh cost |
+| Occasional or exploratory use | default TTL, no schedule or a long interval |
+| Results needed within seconds of ingestion | caching alone doesn't fit; query the raw table (see the watermark pattern, not usable yet) |
+
+After rollout, check the numbers in `system.view_refreshes` and retune by
+recreating the view:
+
+- `last_success_duration_ms` vs the interval (is there headroom?)
+- `next_refresh_time`, `status`, `retry`, `failed_refreshes`, `exception` (is it healthy?)
+- `reads`, `last_read_time` (is it used enough to justify the refreshes?)
+- `ttl_seconds`, `ttl_from_last_read` (will it still exist when it's needed?)
+
 ## Choosing the schedule
 
 - `EVERY 5 MINUTE`: refresh at fixed aligned points (`EVERY 1 DAY` => midnight).

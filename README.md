@@ -101,7 +101,7 @@ Optimize RawTree queries that repeatedly scan roughly the same data with `SELECT
 **Use when:**
 - The same aggregation runs many times (dashboards, polled endpoints)
 - A heavy query scans a large table but returns a small aggregated result
-- Choosing `EVERY`/`AFTER` refresh schedules and `TTL` for cached views
+- Choosing refresh settings (`EVERY`/`AFTER`, `TTL`) that match the query's freshness requirements
 
 ## Usage
 

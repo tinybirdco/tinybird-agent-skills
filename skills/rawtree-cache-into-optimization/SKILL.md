@@ -35,7 +35,7 @@ Dynamic-field rules). This skill only covers *when and how* to apply `CACHE INTO
 
 ## Rule Files
 
-- `rules/cache-into-basics.md` — syntax, lifecycle, reuse rules, limitations, choosing `EVERY` / `TTL`
+- `rules/cache-into-basics.md` — syntax, lifecycle, reuse rules, limitations, refresh settings, matching refresh frequency to requirements, `TTL`
 - `rules/filters-outside-the-cache.md` — keep request literals out of the cached `SELECT`; worked example and what to expect
 - `rules/incremental-watermark-pattern.md` — cache an aggregate state and add only the newest raw rows at read time (**not usable yet**: needs a materialized insert-time column, which can't be added right now; future update)
 
@@ -44,6 +44,7 @@ Dynamic-field rules). This skill only covers *when and how* to apply `CACHE INTO
 - The view is created by the first execution, which **waits for the first refresh**.
 - A table is reused only if its `SELECT` and `REFRESH` clause are identical to the query's; otherwise `TABLE_ALREADY_EXISTS`. Change the query or schedule => use a new table name or drop the view.
 - Default lifetime is 1 hour since last read (`query_cache_views_default_ttl`).
+- Choose the refresh interval from the query's requirements: the staleness the consumer accepts, how long a refresh takes, and how often the view is read. Don't use a default. See `rules/cache-into-basics.md`.
 - Cache **aggregated** results (ideally `-State` columns), not raw rows.
 - Don't put request-specific literals (customer id, date range) inside the cached `SELECT`: each distinct literal needs its own view. Cache the general aggregate and filter on read.
 - `now()`, `today()` are re-evaluated on every refresh, so rolling windows are fine.
