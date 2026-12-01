@@ -96,7 +96,7 @@ Use these when optimizing queries on RawTree. They complement the `rawtree` skil
 
 #### rawtree-cache-into-optimization
 
-Optimize RawTree queries that repeatedly scan roughly the same data with `SELECT ... CACHE INTO`, which transparently creates a refreshable materialized view. Contains 3 rule files: `CACHE INTO` basics, keeping request filters outside the cached query (with measured results), and the watermark pattern for fresh results on top of a cached aggregate.
+Optimize RawTree queries that repeatedly scan roughly the same data with `SELECT ... CACHE INTO`, which transparently creates a refreshable materialized view. Contains 3 rule files: `CACHE INTO` basics, keeping request filters outside the cached query, and the watermark pattern for fresh results on top of a cached aggregate.
 
 **Use when:**
 - The same aggregation runs many times (dashboards, polled endpoints)

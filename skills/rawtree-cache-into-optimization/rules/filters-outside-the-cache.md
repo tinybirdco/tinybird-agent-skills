@@ -48,36 +48,27 @@ Notes:
 - No `EVERY`: with no schedule the view is computed once. Use that for closed
   history; add `EVERY` when the cached range includes the present.
 
-## Measured example (large production events table: billions of rows, tens of GB)
+## What to expect
 
-| | Original query | `CACHE INTO` rewrite |
-|---|---|---|
-| Time | 20.4 s | first run 215 s (waits for the refresh), then **1.6 s** |
-| Rows read | 247M | 37.3M (the whole cached table) |
-| Bytes read | 22.6 GB | 1.65 GB |
-| Result | identical | identical |
-| Refresh | n/a | 409 s, ~200 GB read, once |
-
-Reading it:
-
-- **The first warm read is about 13x faster** (1.6 s vs 20.4 s), but not
-  instant: the view is `ORDER BY tuple()`, so that read **scanned the whole
-  cached table** (37.3M rows here). The more rows the cache holds, the slower a cold read.
-- **Repeating the identical query gets much cheaper, and the cause is not
-  only the cache.** Over 200 repeats the server time fell to ~10 ms (65,537
-  rows read), and to ~5 ms (4 rows read, 0 marks) with
-  `use_query_condition_cache = 0`, so that setting does not explain it. Rows read
-  fell on each repeat (37.3M, then 1.35M, then 65k). Treat repeated-run timings
-  as best-case, not as the cost of a fresh dashboard query. Measure the first
-  warm read, and vary the literals (another tenant, another range) between runs.
-  CLI wall-clock stayed ~0.9 s per call regardless, which is mostly client and network overhead.
-- **Refresh cost was ~9x the original query.** Because the cache had no `WHERE`,
-  one refresh scanned the entire table. It only paid off after roughly 10 reads
-  of the original-sized query. Don't cache without a window on a large table.
-- To shrink both costs, bound the cached `SELECT` coarsely (e.g.
-  `WHERE ts >= now() - INTERVAL 30 DAY`, or the event types you actually query) and drop
-  dimensions the consumers never filter by. Keep the request-specific
-  filters (the tenant, the exact range) outside.
+- **The first read after creation waits for the whole first refresh.** With an
+  unbounded cached `SELECT` on a large table this can take minutes and can
+  outlast a client timeout (see the pitfalls in `cache-into-basics.md`).
+- **Each refresh costs roughly one full run of the cached `SELECT`.** Because
+  the cache above has no `WHERE`, a refresh scans the entire table, which is much
+  more than the original filtered query reads. The cache only pays off after
+  enough reads, so don't cache without a window on a large table.
+- **A cold read scans the whole cached table.** The view is `ORDER BY tuple()`,
+  so a lookup by `tenant_id` has no index. The more rows the cache holds, the
+  slower a cold read.
+- **Repeating the identical query gets much cheaper, and not only because of
+  the cache.** The server read fewer and fewer rows on each repeat, and
+  `use_query_condition_cache = 0` did not remove the effect. Treat repeated-run
+  timings as best-case. Measure the first warm read, and vary the literals
+  (another tenant, another range) between runs.
+- To shrink both refresh and read cost, bound the cached `SELECT` coarsely
+  (e.g. `WHERE ts >= now() - INTERVAL 30 DAY`, or the event types you actually
+  query) and drop dimensions the consumers never filter by. Keep the
+  request-specific filters (the tenant, the exact range) outside.
 
 ## Checklist
 
