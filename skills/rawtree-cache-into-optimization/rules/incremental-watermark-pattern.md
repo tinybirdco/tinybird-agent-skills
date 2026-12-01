@@ -1,5 +1,12 @@
 # Fresh Results on Top of a Cache: the Watermark Pattern
 
+> **Warning: not usable yet.** This pattern needs an insert-time column
+> (`inserted_at`) that is calculated from `now64(3)` when a row is inserted,
+> i.e. a materialized column. RawTree tables can't be given such a column right
+> now, so the pattern can't be implemented today. A future update to this skill
+> will expand on it. Until then, treat this file as a design sketch: don't
+> recommend it, and use a plain `CACHE INTO` with an acceptable refresh interval instead.
+
 A plain `CACHE INTO` result is stale by up to one refresh period. If the
 consumer needs near-real-time numbers, cache the **aggregate state** together
 with a **watermark** (the highest `inserted_at` included in it), then at read

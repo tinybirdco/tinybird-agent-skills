@@ -37,7 +37,7 @@ Dynamic-field rules). This skill only covers *when and how* to apply `CACHE INTO
 
 - `rules/cache-into-basics.md` — syntax, lifecycle, reuse rules, limitations, choosing `EVERY` / `TTL`
 - `rules/filters-outside-the-cache.md` — keep request literals out of the cached `SELECT`; worked example and what to expect
-- `rules/incremental-watermark-pattern.md` — cache an aggregate state and add only the newest raw rows at read time (not yet run live)
+- `rules/incremental-watermark-pattern.md` — cache an aggregate state and add only the newest raw rows at read time (**not usable yet**: needs a materialized insert-time column, which can't be added right now; future update)
 
 ## Quick Reference
 
